@@ -1,0 +1,4 @@
+# Clojure CLI/build cache
+.cpcache/
+target/
+*.class
