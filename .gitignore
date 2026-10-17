@@ -2,3 +2,6 @@
 .cpcache/
 target/
 *.class
+
+# suite local de testes, nao versionada
+test/

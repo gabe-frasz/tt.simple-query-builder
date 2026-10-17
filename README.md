@@ -16,73 +16,73 @@ clojure -M:run dados/filmes.csv
 
 Digite `QUERY` seguido de uma consulta por linha. `QUERY` sem consulta imprime
 os registros; `EXIT` ou o fim da entrada encerra a sessão. Uma linha inválida
-mostra `ERRO:` e não encerra uma sessão já iniciada. Para executar a suíte
-automatizada:
-
-```sh
-clojure -M:test
-```
+mostra `ERRO:` e não encerra uma sessão já iniciada.
 
 ## AST pública
 
-O namespace `consultas.core` representa a consulta com mapas e vetores puros.
-Os estágios são executados da esquerda para a direita. Projeção é um estágio
-final; terminais ficam separadamente em `:terminal`. Consultas válidas não
-contêm funções nem dependem do esquema:
+A consulta é um **vetor plano de elementos**, na ordem de leitura. Cada elemento
+é um vetor cujo primeiro item é o tipo do elemento. O último elemento pode ser
+um *final* — `:selecionar` ou um terminal —, e nada vem depois dele:
 
 ```clojure
-{:estagios [[:onde [:e [:= :genero "drama"] [:>= :nota 8]]]
-            [:ordenar-por :nota :desc]
-            [:selecionar [:titulo :nota]]]
- :terminal nil}
+[[:onde [:e [:= :genero "drama"] [:>= :nota 8]]]
+ [:ordenar-por :nota :desc]
+ [:selecionar [:titulo :nota]]]
 ```
 
-Os nós de estágio são:
+A consulta vazia é `[]` e devolve todos os registros na ordem do arquivo.
+
+Elementos de estágio:
 
 ```clojure
 [:onde expressao]
 [:ordenar-por campo :asc] ; ou :desc
 [:limitar inteiro-nao-negativo]
-[:selecionar [campo ...]] ; último estágio
 ```
+
+Elementos finais:
+
+```clojure
+[:selecionar [campo ...]]
+[:contar]
+[:soma campo]
+[:media campo]
+[:agrupar-por campo agregacao]
+```
+
+`agregacao` tem a mesma forma dos terminais escalares: `[:contar]`,
+`[:soma campo]` ou `[:media campo]`.
 
 As expressões são vetores recursivos: comparações `[:= campo literal]`,
 `[:!= campo literal]`, `[:< campo literal]`, `[:<= campo literal]`,
 `[:> campo literal]` e `[:>= campo literal]`; conjunção `[:e esquerda direita]`,
-disjunção `[:ou esquerda direita]` e negação `[:nao expressao]`.
+disjunção `[:ou esquerda direita]` e negação `[:nao expressao]`. O literal é um
+número (inteiro ou decimal) ou um texto entre aspas.
 
-Terminais possíveis:
-
-```clojure
-[:contar]
-[:soma campo]
-[:media campo]
-[:agrupar-por campo-agrupar agregacao]
-```
-
-`agregacao` tem a mesma estrutura dos três terminais escalares. Uma consulta
-vazia é `{:estagios [] :terminal nil}`. O builder, ao tentar continuar uma
-consulta já finalizada, devolve uma nova AST com `:erros`, por exemplo:
+O analisador produz exatamente o mesmo dado que o builder:
 
 ```clojure
-{:estagios [[:selecionar [:titulo]]]
- :terminal nil
- :erros ["nao e permitido acrescentar um elemento apos o final da consulta"]}
+(= (analisar "onde genero = \"drama\" | limitar 2")
+   (-> (consulta)
+       (onde [:= :genero "drama"])
+       (limitar 2)))
 ```
 
-Uma AST manual com nó de estágio desconhecido pode ser montada, por exemplo,
-como `{:estagios [[:voar 3]] :terminal nil}`; a execução falha nomeando
-`:voar`. Consultas válidas com parser e builder são dados comparáveis por `=`.
+O builder apenas acrescenta elementos à copia: continuar uma consulta já
+finalizada torna a consulta inválida, e `executar` devolve `{:erros [...]}` sem
+tocar nos registros. Uma AST montada à mão com um nó que não existe na
+linguagem, como `[[:onde [:= :ano 2000]] [:voar 3]]`, falha nomeando `:voar`.
 
 ## Namespaces
 
-- `consultas.main`: argumentos, leitura do arquivo, prompt, laço recursivo e
-  apresentação de resultados; concentra os efeitos de I/O.
-- `consultas.sintaxe`: tokenização e análise recursiva do texto para AST.
-- `consultas.compilador`: validação contra esquema, compilação antecipada em
-  funções compostas e agregações com `reduce`.
-- `consultas.core`: leitura lógica e validação do CSV em dados, API pública do
-  builder, análise e execução de consultas.
+- `consultas.main`: terminal e leitura do arquivo; concentra os efeitos de I/O.
+- `consultas.lexico`: tokenização do texto por expressão regular.
+- `consultas.parser`: análise recursiva e sem estado; devolve a AST vetorial.
+- `consultas.motor`: conferência da AST contra o esquema e compilação em
+  funções, com `case` sem ramo padrão por tipo de nó; agregações com `reduce`.
+- `consultas.csv`: leitura do CSV para `{:esquema ... :registros ...}`.
+- `consultas.core`: API pública do builder, `analisar`, `executar` e
+  `csv->dados`.
 
 `consultas.core/csv->dados` aceita conteúdo textual CSV e devolve
 `{:esquema [[campo tipo] ...] :registros [...]}`. As funções públicas exigidas
