@@ -1,311 +1,311 @@
 (ns consultas.sintaxe
   (:require [clojure.string :as str]))
 
-(def ^:private comparacoes
+(def ^:private comparisons
   {"=" := "!=" :!= "<" :< "<=" :<= ">" :> ">=" :>=})
-(def ^:private simbolos-pontuacao
-  {\| :barra \( :abre-paren \) :fecha-paren \, :virgula})
+(def ^:private punctuation-symbols
+  {\| :pipe \( :open-paren \) :close-paren \, :comma})
 
-(def ^:private inteiro-pattern #"[+-]?\d+")
+(def ^:private integer-pattern #"[+-]?\d+")
 (def ^:private decimal-pattern #"[+-]?(?:\d+\.\d*|\.\d+)(?:[eE][+-]?\d+)?")
-(def ^:private identificador-pattern #"[\p{L}\p{N}_-]+")
+(def ^:private identifier-pattern #"[\p{L}\p{N}_-]+")
 
-(defn- erro-sintaxe [mensagem]
-  (throw (ex-info mensagem {:tipo :sintaxe})))
+(defn- syntax-error [message]
+  (throw (ex-info message {:type :syntax})))
 
-(defn- delimitador? [caractere]
-  (or (Character/isWhitespace caractere)
-      (contains? #{\| \( \) \, \" \= \! \< \>} caractere)))
+(defn- delimiter? [character]
+  (or (Character/isWhitespace character)
+      (contains? #{\| \( \) \, \" \= \! \< \>} character)))
 
-(defn- ler-palavra [caracteres]
-  (loop [restantes caracteres
-         acumulado []]
-    (if (or (nil? (first restantes))
-            (delimitador? (first restantes)))
-      [[:palavra (apply str acumulado)] restantes]
-      (recur (next restantes) (conj acumulado (first restantes))))))
+(defn- read-word [characters]
+  (loop [remaining characters
+         accumulated []]
+    (if (or (nil? (first remaining))
+            (delimiter? (first remaining)))
+      [[:word (apply str accumulated)] remaining]
+      (recur (next remaining) (conj accumulated (first remaining))))))
 
-(defn- ler-texto [caracteres]
-  (loop [restantes caracteres
-         acumulado []]
+(defn- read-text [characters]
+  (loop [remaining characters
+         accumulated []]
     (cond
-      (nil? (first restantes))
-      (erro-sintaxe "texto entre aspas sem fechamento")
+      (nil? (first remaining))
+      (syntax-error "texto entre aspas sem fechamento")
 
-      (= \" (first restantes))
-      [[:texto (apply str acumulado)] (next restantes)]
+      (= \" (first remaining))
+      [[:text (apply str accumulated)] (next remaining)]
 
       :else
-      (recur (next restantes) (conj acumulado (first restantes))))))
+      (recur (next remaining) (conj accumulated (first remaining))))))
 
-(defn- ler-operador [caracteres]
-  (let [caractere (first caracteres)
-        proximo (second caracteres)
-        texto (cond
-                (and (#{\< \>} caractere) (= \= proximo))
-                (str caractere proximo)
+(defn- read-operator [characters]
+  (let [character (first characters)
+        next-character (second characters)
+        text (cond
+               (and (#{\< \>} character) (= \= next-character))
+               (str character next-character)
 
-                (and (= \! caractere) (= \= proximo))
-                "!="
+               (and (= \! character) (= \= next-character))
+               "!="
 
-                (= \! caractere)
-                (erro-sintaxe "operador desconhecido")
+               (= \! character)
+               (syntax-error "operador desconhecido")
 
-                :else
-                (str caractere))]
-    (when-not (contains? comparacoes texto)
-      (erro-sintaxe (str "operador desconhecido: " texto)))
-    [[:operador (get comparacoes texto)]
-     (if (= 2 (count texto)) (nnext caracteres) (next caracteres))]))
+               :else
+               (str character))]
+    (when-not (contains? comparisons text)
+      (syntax-error (str "operador desconhecido: " text)))
+    [[:operator (get comparisons text)]
+     (if (= 2 (count text)) (nnext characters) (next characters))]))
 
-(defn- token [caractere restantes]
+(defn- token [character remaining]
   (cond
-    (= \" caractere)
-    (ler-texto restantes)
+    (= \" character)
+    (read-text remaining)
 
-    (contains? simbolos-pontuacao caractere)
-    [[(get simbolos-pontuacao caractere) (str caractere)] (next restantes)]
+    (contains? punctuation-symbols character)
+    [[(get punctuation-symbols character) (str character)] (next remaining)]
 
-    (contains? #{\= \! \< \>} caractere)
-    (ler-operador restantes)
+    (contains? #{\= \! \< \>} character)
+    (read-operator remaining)
 
     :else
-    (ler-palavra restantes)))
+    (read-word remaining)))
 
-(defn- tokenizar [texto]
-  (loop [restantes (seq texto)
+(defn- tokenize [text]
+  (loop [remaining (seq text)
          tokens []]
-    (if-let [caractere (first restantes)]
-      (if (Character/isWhitespace caractere)
-        (recur (next restantes) tokens)
-        (let [[proximo-token depois] (token caractere
-                                            (if (= \" caractere)
-                                              (next restantes)
-                                              restantes))
-              [tipo _] proximo-token]
-          (when (and (= tipo :texto)
-                     (= \" (first depois)))
-            (erro-sintaxe "aspas internas nao suportadas em textos"))
-          (recur depois (conj tokens proximo-token))))
+    (if-let [character (first remaining)]
+      (if (Character/isWhitespace character)
+        (recur (next remaining) tokens)
+        (let [[next-token after] (token character
+                                        (if (= \" character)
+                                          (next remaining)
+                                          remaining))
+              [type _] next-token]
+          (when (and (= type :text)
+                     (= \" (first after)))
+            (syntax-error "aspas internas nao suportadas em textos"))
+          (recur after (conj tokens next-token))))
       tokens)))
 
-(defn- palavra? [token valor]
-  (and (= :palavra (first token)) (= valor (second token))))
+(defn- word? [token value]
+  (and (= :word (first token)) (= value (second token))))
 
-(defn- campo [tokens contexto]
+(defn- field [tokens context]
   (let [token (first tokens)
-        nome (second token)]
-    (if (and (= :palavra (first token))
-             (re-matches identificador-pattern nome))
-      [(keyword nome) (next tokens)]
-      (erro-sintaxe (str "campo esperado" (when contexto (str " " contexto)))))))
+        name (second token)]
+    (if (and (= :word (first token))
+             (re-matches identifier-pattern name))
+      [(keyword name) (next tokens)]
+      (syntax-error (str "campo esperado" (when context (str " " context)))))))
 
-(defn- exigir-palavra [tokens esperado contexto]
-  (if (palavra? (first tokens) esperado)
+(defn- expect-word [tokens expected context]
+  (if (word? (first tokens) expected)
     (next tokens)
-    (erro-sintaxe (str "esperado '" esperado "' " contexto))))
+    (syntax-error (str "esperado '" expected "' " context))))
 
-(defn- numero [texto]
+(defn- number [text]
   (cond
-    (re-matches decimal-pattern texto)
+    (re-matches decimal-pattern text)
     (try
-      [(Double/parseDouble texto) :decimal]
+      [(Double/parseDouble text) :decimal]
       (catch NumberFormatException _
-        (erro-sintaxe (str "numero invalido: " texto))))
+        (syntax-error (str "numero invalido: " text))))
 
-    (re-matches inteiro-pattern texto)
+    (re-matches integer-pattern text)
     (try
-      [(Long/parseLong texto) :inteiro]
+      [(Long/parseLong text) :inteiro]
       (catch NumberFormatException _
         (try
-          [(java.math.BigInteger. texto) :inteiro]
+          [(java.math.BigInteger. text) :inteiro]
           (catch NumberFormatException _
-            (erro-sintaxe (str "numero invalido: " texto))))))
+            (syntax-error (str "numero invalido: " text))))))
 
     :else
     nil))
 
 (defn- literal [tokens]
-  (let [[tipo valor] (first tokens)
-        numero-lido (when (= tipo :palavra) (numero valor))]
+  (let [[type value] (first tokens)
+        parsed-number (when (= type :word) (number value))]
     (cond
-      (= tipo :texto) [valor (next tokens)]
+      (= type :text) [value (next tokens)]
 
-      (some? numero-lido)
-      [(first numero-lido) (next tokens)]
+      (some? parsed-number)
+      [(first parsed-number) (next tokens)]
 
       :else
-      (erro-sintaxe "literal esperado (numero ou texto entre aspas)"))))
+      (syntax-error "literal esperado (numero ou texto entre aspas)"))))
 
-(declare expressao-ou)
+(declare or-expression)
 
-(defn- comparacao [tokens]
-  (let [[nome depois-campo] (campo tokens nil)
-        operador (first depois-campo)
-        op (when (= :operador (first operador)) (second operador))]
+(defn- comparison [tokens]
+  (let [[name after-field] (field tokens nil)
+        operator (first after-field)
+        op (when (= :operator (first operator)) (second operator))]
     (when-not op
-      (erro-sintaxe (str "operador de comparacao esperado"
-                         (when-let [valor (second operador)]
-                           (str ": " valor)))))
-    (when (and (= :palavra (first operador))
-               (contains? #{"ou" "e"} (second operador)))
-      (erro-sintaxe "literal ausente antes de operador logico"))
-    (let [[valor restantes] (literal (next depois-campo))]
-      [[op nome valor] restantes])))
+      (syntax-error (str "operador de comparacao esperado"
+                         (when-let [value (second operator)]
+                           (str ": " value)))))
+    (when (and (= :word (first operator))
+               (contains? #{"ou" "e"} (second operator)))
+      (syntax-error "literal ausente antes de operador logico"))
+    (let [[value remaining] (literal (next after-field))]
+      [[op name value] remaining])))
 
-(defn- expressao-unaria [tokens]
+(defn- unary-expression [tokens]
   (cond
-    (palavra? (first tokens) "nao")
-    (let [[expressao restantes] (expressao-unaria (next tokens))]
-      [[:nao expressao] restantes])
+    (word? (first tokens) "nao")
+    (let [[expression remaining] (unary-expression (next tokens))]
+      [[:nao expression] remaining])
 
-    (= :abre-paren (first (first tokens)))
-    (let [[expressao restantes] (expressao-ou (next tokens))]
-      (when-not (= :fecha-paren (first (first restantes)))
-        (erro-sintaxe "parentese sem fechamento"))
-      [expressao (next restantes)])
+    (= :open-paren (first (first tokens)))
+    (let [[expression remaining] (or-expression (next tokens))]
+      (when-not (= :close-paren (first (first remaining)))
+        (syntax-error "parentese sem fechamento"))
+      [expression (next remaining)])
 
     :else
-    (comparacao tokens)))
+    (comparison tokens)))
 
-(defn- expressao-e-cauda [esquerda tokens]
-  (loop [expressao esquerda
-         restantes tokens]
-    (if (palavra? (first restantes) "e")
-      (let [[direita depois] (expressao-unaria (next restantes))]
-        (recur [:e expressao direita] depois))
-      [expressao restantes])))
+(defn- and-expression-tail [left tokens]
+  (loop [expression left
+         remaining tokens]
+    (if (word? (first remaining) "e")
+      (let [[right after] (unary-expression (next remaining))]
+        (recur [:e expression right] after))
+      [expression remaining])))
 
-(defn- expressao-e [tokens]
-  (let [[esquerda restantes] (expressao-unaria tokens)]
-    (expressao-e-cauda esquerda restantes)))
+(defn- and-expression [tokens]
+  (let [[left remaining] (unary-expression tokens)]
+    (and-expression-tail left remaining)))
 
-(defn- expressao-ou-cauda [esquerda tokens]
-  (loop [expressao esquerda
-         restantes tokens]
-    (if (palavra? (first restantes) "ou")
-      (let [[direita depois] (expressao-e (next restantes))]
-        (recur [:ou expressao direita] depois))
-      [expressao restantes])))
+(defn- or-expression-tail [left tokens]
+  (loop [expression left
+         remaining tokens]
+    (if (word? (first remaining) "ou")
+      (let [[right after] (and-expression (next remaining))]
+        (recur [:ou expression right] after))
+      [expression remaining])))
 
-(defn- expressao-ou [tokens]
-  (let [[esquerda restantes] (expressao-e tokens)]
-    (expressao-ou-cauda esquerda restantes)))
+(defn- or-expression [tokens]
+  (let [[left remaining] (and-expression tokens)]
+    (or-expression-tail left remaining)))
 
-(defn- campos [tokens]
-  (let [[primeiro restantes] (campo tokens "apos selecionar")]
-    (loop [resultado [primeiro]
-           tokens-restantes restantes]
-      (if (= :virgula (first (first tokens-restantes)))
-        (let [[proximo depois] (campo (next tokens-restantes) "apos virgula")]
-          (recur (conj resultado proximo) depois))
-        [resultado tokens-restantes]))))
+(defn- fields [tokens]
+  (let [[first-field remaining] (field tokens "apos selecionar")]
+    (loop [result [first-field]
+           remaining-tokens remaining]
+      (if (= :comma (first (first remaining-tokens)))
+        (let [[next-field after] (field (next remaining-tokens) "apos virgula")]
+          (recur (conj result next-field) after))
+        [result remaining-tokens]))))
 
-(defn- agregacao [tokens]
+(defn- aggregation [tokens]
   (cond
-    (palavra? (first tokens) "contar")
+    (word? (first tokens) "contar")
     [[:contar] (next tokens)]
 
-    (palavra? (first tokens) "soma")
-    (let [[nome restantes] (campo (next tokens) "apos soma")]
-      [[:soma nome] restantes])
+    (word? (first tokens) "soma")
+    (let [[name remaining] (field (next tokens) "apos soma")]
+      [[:soma name] remaining])
 
-    (palavra? (first tokens) "media")
-    (let [[nome restantes] (campo (next tokens) "apos media")]
-      [[:media nome] restantes])
+    (word? (first tokens) "media")
+    (let [[name remaining] (field (next tokens) "apos media")]
+      [[:media name] remaining])
 
     :else
-    (erro-sintaxe "agregacao esperada: contar, soma ou media")))
+    (syntax-error "agregacao esperada: contar, soma ou media")))
 
-(defn- elemento [tokens]
+(defn- element [tokens]
   (when-not (first tokens)
-    (erro-sintaxe "estagio vazio"))
+    (syntax-error "estagio vazio"))
   (cond
-    (and (#{:fecha-paren :abre-paren :virgula} (first (first tokens))))
-    (erro-sintaxe "expressao malformada")
+    (and (#{:close-paren :open-paren :comma} (first (first tokens))))
+    (syntax-error "expressao malformada")
 
-    (palavra? (first tokens) "onde")
-    (let [[expr restantes] (expressao-ou (next tokens))]
-      [:estagio [:onde expr] restantes])
+    (word? (first tokens) "onde")
+    (let [[expr remaining] (or-expression (next tokens))]
+      [:stage [:onde expr] remaining])
 
-    (palavra? (first tokens) "ordenar")
-    (let [depois-por (exigir-palavra (next tokens) "por" "apos ordenar")
-          [nome restantes] (campo depois-por "apos ordenar por")
-          _ (when (and (first restantes)
-                       (not (#{:barra} (first (first restantes))))
-                       (not (palavra? (first restantes) "desc")))
-              (erro-sintaxe "token inesperado apos ordenar por"))
-          descendente? (palavra? (first restantes) "desc")
-          restantes (if descendente? (next restantes) restantes)]
-      [:estagio [:ordenar-por nome (if descendente? :desc :asc)] restantes])
+    (word? (first tokens) "ordenar")
+    (let [after-por (expect-word (next tokens) "por" "apos ordenar")
+          [name remaining] (field after-por "apos ordenar por")
+          _ (when (and (first remaining)
+                       (not (#{:pipe} (first (first remaining))))
+                       (not (word? (first remaining) "desc")))
+              (syntax-error "token inesperado apos ordenar por"))
+          descending? (word? (first remaining) "desc")
+          remaining (if descending? (next remaining) remaining)]
+      [:stage [:ordenar-por name (if descending? :desc :asc)] remaining])
 
-    (palavra? (first tokens) "limitar")
+    (word? (first tokens) "limitar")
     (let [token (first (next tokens))
-          resultado (when (= :palavra (first token)) (numero (second token)))
-          valor (when (= :inteiro (second resultado)) (first resultado))]
-      (when-not (some? valor)
-        (erro-sintaxe "numero esperado apos limitar"))
-      [:estagio [:limitar valor] (nnext tokens)])
+          result (when (= :word (first token)) (number (second token)))
+          value (when (= :inteiro (second result)) (first result))]
+      (when-not (some? value)
+        (syntax-error "numero esperado apos limitar"))
+      [:stage [:limitar value] (nnext tokens)])
 
-    (palavra? (first tokens) "selecionar")
-    (let [[nomes restantes] (campos (next tokens))]
-      [:projecao [:selecionar nomes] restantes])
+    (word? (first tokens) "selecionar")
+    (let [[names remaining] (fields (next tokens))]
+      [:projection [:selecionar names] remaining])
 
-    (palavra? (first tokens) "contar")
+    (word? (first tokens) "contar")
     [:terminal [:contar] (next tokens)]
 
-    (palavra? (first tokens) "soma")
-    (let [[nome restantes] (campo (next tokens) "apos soma")]
-      [:terminal [:soma nome] restantes])
+    (word? (first tokens) "soma")
+    (let [[name remaining] (field (next tokens) "apos soma")]
+      [:terminal [:soma name] remaining])
 
-    (palavra? (first tokens) "media")
-    (let [[nome restantes] (campo (next tokens) "apos media")]
-      [:terminal [:media nome] restantes])
+    (word? (first tokens) "media")
+    (let [[name remaining] (field (next tokens) "apos media")]
+      [:terminal [:media name] remaining])
 
-    (palavra? (first tokens) "agrupar")
-    (let [depois-por (exigir-palavra (next tokens) "por" "apos agrupar")
-          [nome depois-campo] (campo depois-por "apos agrupar por")
-          depois-com (exigir-palavra depois-campo "com" "apos o campo de agrupamento")
-          [agregacao restantes] (agregacao depois-com)]
-      [:terminal [:agrupar-por nome agregacao] restantes])
+    (word? (first tokens) "agrupar")
+    (let [after-por (expect-word (next tokens) "por" "apos agrupar")
+          [name after-field] (field after-por "apos agrupar por")
+          after-com (expect-word after-field "com" "apos o campo de agrupamento")
+          [aggregation remaining] (aggregation after-com)]
+      [:terminal [:agrupar-por name aggregation] remaining])
 
     :else
-    (erro-sintaxe (str "estagio desconhecido: " (second (first tokens))))))
+    (syntax-error (str "estagio desconhecido: " (second (first tokens))))))
 
-(defn- pipeline [tokens estagios]
-  (when (= :barra (first (first tokens)))
-    (erro-sintaxe "estagio vazio apos barra vertical"))
-  (let [[tipo no restantes] (elemento tokens)]
-    (when-not (= :barra (first (first restantes)))
-      (when-let [extra (first restantes)]
-        (when-not (= :fecha-paren (first extra))
-          (erro-sintaxe "tokens excedentes apos elemento"))))
-    (case tipo
-      :estagio
-      (if (empty? restantes)
-        {:estagios (conj estagios no) :terminal nil}
-        (if (= :barra (first (first restantes)))
-          (let [depois-barra (next restantes)]
-            (when-not (seq depois-barra)
-              (erro-sintaxe "estagio vazio apos barra vertical"))
-            (pipeline depois-barra (conj estagios no)))
-          (erro-sintaxe "tokens excedentes apos estagio")))
+(defn- pipeline [tokens stages]
+  (when (= :pipe (first (first tokens)))
+    (syntax-error "estagio vazio apos barra vertical"))
+  (let [[type node remaining] (element tokens)]
+    (when-not (= :pipe (first (first remaining)))
+      (when-let [extra (first remaining)]
+        (when-not (= :close-paren (first extra))
+          (syntax-error "tokens excedentes apos elemento"))))
+    (case type
+      :stage
+      (if (empty? remaining)
+        {:estagios (conj stages node) :terminal nil}
+        (if (= :pipe (first (first remaining)))
+          (let [after-pipe (next remaining)]
+            (when-not (seq after-pipe)
+              (syntax-error "estagio vazio apos barra vertical"))
+            (pipeline after-pipe (conj stages node)))
+          (syntax-error "tokens excedentes apos estagio")))
 
-      :projecao
-      (if (empty? restantes)
-        {:estagios (conj estagios no) :terminal nil}
-        (erro-sintaxe "selecionar deve ser o ultimo elemento"))
+      :projection
+      (if (empty? remaining)
+        {:estagios (conj stages node) :terminal nil}
+        (syntax-error "selecionar deve ser o ultimo elemento"))
 
       :terminal
-      (if (empty? restantes)
-        {:estagios estagios :terminal no}
-        (erro-sintaxe "elemento final deve ser o ultimo")))))
+      (if (empty? remaining)
+        {:estagios stages :terminal node}
+        (syntax-error "elemento final deve ser o ultimo")))))
 
 (defn analisar
-  "Analisa uma consulta sem o comando QUERY e devolve uma AST de dados puros."
-  [texto]
-  (let [texto (str/trim (or texto ""))
-        tokens (tokenizar texto)]
+  "Parses a query without the QUERY command and returns a pure data AST."
+  [text]
+  (let [text (str/trim (or text ""))
+        tokens (tokenize text)]
     (if (empty? tokens)
       {:estagios [] :terminal nil}
       (pipeline tokens []))))
