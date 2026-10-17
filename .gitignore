@@ -2,3 +2,5 @@
 .cpcache/
 target/
 *.class
+.clj-kondo/.cache/
+.lsp/.cache/
