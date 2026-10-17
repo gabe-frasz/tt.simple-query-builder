@@ -12,14 +12,15 @@
   [text]
   (parser/parse text))
 
-(defn- finished? [query]
-  (or (some? (:terminal query))
-      (some #(= :select (first %)) (:stages query))))
-
-(defn- append-stage [query stage]
-  (if (finished? query)
-    (update query :errors (fnil conj [])
-            "it is not allowed to append an element after the end of the query")
+(defn- append-stage
+  "Derives a query with an appended stage. A pending terminal moves into the
+   stages, so continuing a finalized query yields data that execution refuses."
+  [query stage]
+  (let [query (if (some? (:terminal query))
+                (-> query
+                    (update :stages conj (:terminal query))
+                    (assoc :terminal nil))
+                query)]
     (update query :stages conj stage)))
 
 (defn where

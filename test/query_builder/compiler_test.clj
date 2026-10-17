@@ -68,17 +68,9 @@
   (is (= 0 (core/execute
             (core/parse "where year > 3000 | sum year")
             movies)))
-  (is (thrown? IllegalArgumentException
-               (core/execute {:stages [] :terminal [:unknown-terminal]}
-                             movies)))
   (is (seq (:errors (core/execute
                      {:stages [] :terminal [:group-by :year [:count :extra]]}
-                     movies))))
-  (is (thrown-with-msg?
-       IllegalArgumentException #":add"
-       (core/execute {:stages []
-                      :terminal [:group-by :year [:add :year]]}
-                     movies))))
+                     movies)))))
 
 (deftest validation-precedes-record-consumption
   (let [data (assoc movies :records
@@ -96,21 +88,40 @@
                 (assoc movies :records []))]
     (is (seq (:errors result)))
     (is (re-find #"missing" (first (:errors result)))))
-  (is (thrown-with-msg?
-       IllegalArgumentException #":fly"
-       (core/execute {:stages [[:fly 3]] :terminal nil} movies)))
-  (is (thrown-with-msg?
-       IllegalArgumentException #":plane"
-       (core/execute {:stages [] :terminal [:plane]} movies)))
-  (is (thrown-with-msg?
-       IllegalArgumentException #":divide"
-       (core/execute {:stages [[:where [:divide :year 2]]] :terminal nil}
-                     movies)))
   (is (seq (:errors
             (core/execute {:stages [[:select [:title]]
                                     [:where [:= :year 2020]]]
                            :terminal nil}
                           movies)))))
+
+(deftest unknown-nodes-throw-ex-info-naming-the-node
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"fly"
+                        (core/execute {:stages [[:fly 3]] :terminal nil}
+                                      movies)))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"plane"
+                        (core/execute {:stages [] :terminal [:plane]} movies)))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"divide"
+                        (core/execute {:stages [[:where [:divide :year 2]]]
+                                       :terminal nil}
+                                      movies)))
+  (is (thrown-with-msg? clojure.lang.ExceptionInfo #"add"
+                        (core/execute {:stages []
+                                       :terminal [:group-by :year [:add :year]]}
+                                      movies))))
+
+(deftest malformed-expression-nodes-report-a-single-reason
+  (is (= ["invalid form for and"]
+         (:errors (core/execute {:stages [[:where [:and 1 2]]] :terminal nil}
+                                movies))))
+  (is (= ["invalid form for not"]
+         (:errors (core/execute {:stages [[:where [:not :year]]] :terminal nil}
+                                movies))))
+  (is (= ["invalid form for comparison ="]
+         (:errors (core/execute {:stages [[:where [:= :year]]] :terminal nil}
+                                movies))))
+  (is (= ["invalid form for select"]
+         (:errors (core/execute {:stages [[:select []]] :terminal nil}
+                                movies)))))
 
 (deftest invalid-queries-are-refused-before-execution
   (is (seq (:errors (core/execute
