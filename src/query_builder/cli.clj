@@ -72,8 +72,7 @@
           (println (format-value result :decimal)))))))
 
 (defn- error-message [result]
-  (str/replace (str/join "; " (:errors result))
-               #":([\p{L}\p{N}_-]+)" "$1"))
+  (str/join "; " (:errors result)))
 
 (def ^:private usage
   (str "Usage: clojure -M:run <file.csv>\n"
@@ -98,12 +97,12 @@
        "\n"
        "See the README for the full language reference."))
 
-(defn- print-error [message]
-  (binding [*out* *err*]
-    (println (str "ERROR: " message))))
-
 (defn- print-session-error [message]
   (println (str "ERROR: " message)))
+
+(defn- print-error [message]
+  (binding [*out* *err*]
+    (print-session-error message)))
 
 (defn- print-schema [schema]
   (doseq [[field type] schema]
@@ -113,7 +112,7 @@
   (let [query (core/parse line)
         result (core/execute query data)]
     (if (and (map? result) (contains? result :errors))
-      (throw (ex-info (error-message result) {:type :validation}))
+      (throw (ex-info (error-message result) {}))
       (print-result result query data))))
 
 (defn- run-meta-command [command data]
@@ -121,15 +120,13 @@
     "\\quit" :quit
     "\\help" (println session-help)
     "\\schema" (print-schema (:schema data))
-    (throw (ex-info (str "unknown meta-command: " command)
-                    {:type :meta-command}))))
+    (throw (ex-info (str "unknown meta-command: " command) {}))))
 
 (defn- execute-line [line data]
-  (let [command (str/triml line)]
-    (cond
-      (str/blank? line) :continue
-      (str/starts-with? command "\\") (run-meta-command (str/trim command) data)
-      :else (run-query line data))))
+  (cond
+    (str/blank? line) :continue
+    (str/starts-with? line "\\") (run-meta-command (str/trim line) data)
+    :else (run-query line data)))
 
 (defn- session! [data]
   (loop []

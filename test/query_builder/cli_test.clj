@@ -176,9 +176,11 @@
     (is (str/includes? output "ERROR: unknown meta-command: \\foo"))
     (is (= 1 (count (re-seq #"(?m)^> 8$" output))))))
 
-(deftest meta-commands-are-recognized-after-any-leading-spaces
+(deftest meta-commands-are-recognized-only-at-the-start-of-the-line
   (let [output (run-session "  \t\\schema\ncount\n")]
-    (is (str/includes? output "title: text"))))
+    (is (str/starts-with? (first (session-blocks output)) "ERROR:"))
+    (is (not (str/includes? output "title: text")))
+    (is (= 1 (count (re-seq #"(?m)^> 8$" output))))))
 
 (deftest help-lists-meta-commands-syntax-and-examples
   (let [output (run-session "\\help\n\\quit\n")]
