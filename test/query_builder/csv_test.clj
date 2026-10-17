@@ -2,36 +2,36 @@
   (:require [clojure.test :refer [deftest is]]
             [query-builder.csv :as csv]))
 
-(deftest csv-derives-schema-and-preserves-text
-  (is (= {:esquema [[:nome :texto] [:ano :inteiro] [:nota :decimal]]
-          :registros [{:nome "  Filme  " :ano 2024 :nota 8.60M}]}
-         (csv/csv->dados
-          (str "nome:texto;ano:inteiro;nota:decimal\r\n"
-               "  Filme  ; 2024 ; 8.6\r\n"))))
-  (is (= 123.0M (get-in (csv/csv->dados
-                         "chave:inteiro;valor:decimal\n123;1.23e2")
-                        [:registros 0 :valor])))
+(deftest derives-schema-and-preserves-text
+  (is (= {:schema [[:name :text] [:year :integer] [:rating :decimal]]
+          :records [{:name "  Film  " :year 2024 :rating 8.60M}]}
+         (csv/csv->data
+          (str "name:text;year:integer;rating:decimal\r\n"
+               "  Film  ; 2024 ; 8.6\r\n"))))
+  (is (= 123.0M (get-in (csv/csv->data
+                         "key:integer;value:decimal\n123;1.23e2")
+                        [:records 0 :value])))
   (is (= 0.1234567890123456789M
-         (get-in (csv/csv->dados
-                  "valor:decimal\n0.1234567890123456789")
-                 [:registros 0 :valor]))))
+         (get-in (csv/csv->data
+                  "value:decimal\n0.1234567890123456789")
+                 [:records 0 :value]))))
 
-(deftest csv-accepts-header-only-and-missing-final-newline
-  (is (= [] (:registros (csv/csv->dados "nome:texto;ano:inteiro\r\n"))))
-  (is (= [{:nome "um" :ano 1}]
-         (:registros (csv/csv->dados "nome:texto;ano:inteiro\num;1")))))
+(deftest accepts-header-only-and-missing-final-newline
+  (is (= [] (:records (csv/csv->data "name:text;year:integer\r\n"))))
+  (is (= [{:name "one" :year 1}]
+         (:records (csv/csv->data "name:text;year:integer\none;1")))))
 
-(deftest csv-rejects-malformed-files
+(deftest rejects-malformed-files
   (is (every?
        (fn [text]
          (try
-           (csv/csv->dados text)
+           (csv/csv->data text)
            false
            (catch clojure.lang.ExceptionInfo _ true)))
-       ["nome:texto;nome:inteiro\na;1"
-        "nome:texto;ano:inteiro\na;nao-numero"
-        "nome:texto\na\n\nb"
-        "nome:texto;\na;1"
-        "nome:texto;ano:inteiro\na;1;extra"
-        "nome:texto;ano:decimal\na;NaN"
-        "nome:texto;ano:desconhecido\na;1"])))
+       ["name:text;name:integer\none;1"
+        "name:text;year:integer\none;not-a-number"
+        "name:text\none\n\ntwo"
+        "name:text;\none;1"
+        "name:text;year:integer\none;1;extra"
+        "name:text;year:decimal\none;NaN"
+        "name:text;year:unknown\none;1"])))

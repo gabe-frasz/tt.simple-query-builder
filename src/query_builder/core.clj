@@ -2,54 +2,54 @@
   (:require [query-builder.compiler :as compiler]
             [query-builder.parser :as parser]))
 
-(defn consulta
+(defn query
   "Creates an empty query, which represents all records in original order."
   []
-  {:estagios [] :terminal nil})
+  {:stages [] :terminal nil})
 
-(defn analisar
-  "Parses query text without the QUERY command into a pure data AST."
+(defn parse
+  "Parses query text into a pure data AST."
   [text]
-  (parser/analisar text))
+  (parser/parse text))
 
 (defn- finished? [query]
   (or (some? (:terminal query))
-      (some #(= :selecionar (first %)) (:estagios query))))
+      (some #(= :select (first %)) (:stages query))))
 
 (defn- append-stage [query stage]
   (if (finished? query)
-    (update query :erros (fnil conj [])
-            "nao e permitido acrescentar um elemento apos o final da consulta")
-    (update query :estagios conj stage)))
+    (update query :errors (fnil conj [])
+            "it is not allowed to append an element after the end of the query")
+    (update query :stages conj stage)))
 
-(defn onde
+(defn where
   "Derives a query by appending a filter expression."
   [query expression]
-  (append-stage query [:onde expression]))
+  (append-stage query [:where expression]))
 
-(defn selecionar
+(defn select
   "Derives a query by appending its final field projection."
   [query fields]
-  (append-stage query [:selecionar fields]))
+  (append-stage query [:select fields]))
 
-(defn ordenar-por
+(defn order-by
   "Derives a query by appending an ascending or descending ordering."
   [query field order]
-  (append-stage query [:ordenar-por field order]))
+  (append-stage query [:order-by field order]))
 
-(defn limitar
+(defn limit
   "Derives a query with a non-negative integer limit."
   [query amount]
-  (append-stage query [:limitar amount]))
+  (append-stage query [:limit amount]))
 
-(defn executar
+(defn execute
   "Validates and executes the query against data with schema and records."
   [query data]
-  (let [{:keys [erros pipeline terminal-fn has-terminal?]}
-        (compiler/compilar-consulta query data)]
-    (if (seq erros)
-      {:erros erros}
-      (let [result (pipeline (:registros data))]
+  (let [{:keys [errors pipeline terminal-fn has-terminal?]}
+        (compiler/compile-query query data)]
+    (if (seq errors)
+      {:errors errors}
+      (let [result (pipeline (:records data))]
         (if has-terminal?
           (terminal-fn result)
           result)))))
