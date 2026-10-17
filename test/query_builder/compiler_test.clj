@@ -1,6 +1,6 @@
-(ns consultas.compilador-test
+(ns query-builder.compiler-test
   (:require [clojure.test :refer [deftest is]]
-            [consultas.core :as core]))
+            [query-builder.core :as core]))
 
 (def movies
   {:esquema [[:titulo :texto] [:ano :inteiro] [:nota :decimal]]

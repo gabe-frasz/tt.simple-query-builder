@@ -1,4 +1,4 @@
-(ns consultas.compilador)
+(ns query-builder.compiler)
 
 (def ^:private operators #{:= :!= :< :<= :> :>=})
 (def ^:private numeric-types #{:inteiro :decimal})

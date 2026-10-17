@@ -1,6 +1,7 @@
-(ns consultas.main
+(ns query-builder.cli
   (:require [clojure.string :as str]
-            [consultas.core :as core]))
+            [query-builder.core :as core]
+            [query-builder.csv :as csv]))
 
 (defn- aggregation-type [aggregation types]
   (let [[type field] aggregation]
@@ -106,7 +107,7 @@
 
 (defn- read-csv [path]
   (try
-    (core/csv->dados (slurp path))
+    (csv/csv->dados (slurp path))
     (catch Exception error
       {:erros [(.getMessage error)]})))
 

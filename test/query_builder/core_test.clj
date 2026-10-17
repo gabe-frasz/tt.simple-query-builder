@@ -1,6 +1,7 @@
-(ns consultas.core-test
+(ns query-builder.core-test
   (:require [clojure.test :refer [deftest is]]
-            [consultas.core :as core]))
+            [query-builder.core :as core]
+            [query-builder.csv :as csv]))
 
 (def movies
   {:esquema [[:titulo :texto] [:ano :inteiro] [:nota :decimal]]
@@ -11,40 +12,6 @@
   (is (= {:estagios [] :terminal nil} (core/consulta)))
   (is (= (core/consulta) (core/analisar " \t ")))
   (is (= (:registros movies) (core/executar (core/consulta) movies))))
-
-(deftest csv-derives-schema-and-preserves-text
-  (is (= {:esquema [[:nome :texto] [:ano :inteiro] [:nota :decimal]]
-          :registros [{:nome "  Filme  " :ano 2024 :nota 8.60M}]}
-         (core/csv->dados
-          (str "nome:texto;ano:inteiro;nota:decimal\r\n"
-               "  Filme  ; 2024 ; 8.6\r\n"))))
-  (is (= 123.0M (get-in (core/csv->dados
-                         "chave:inteiro;valor:decimal\n123;1.23e2")
-                        [:registros 0 :valor])))
-  (is (= 0.1234567890123456789M
-         (get-in (core/csv->dados
-                  "valor:decimal\n0.1234567890123456789")
-                 [:registros 0 :valor]))))
-
-(deftest csv-accepts-header-only-and-missing-final-newline
-  (is (= [] (:registros (core/csv->dados "nome:texto;ano:inteiro\r\n"))))
-  (is (= [{:nome "um" :ano 1}]
-         (:registros (core/csv->dados "nome:texto;ano:inteiro\num;1")))))
-
-(deftest csv-rejects-malformed-files
-  (is (every?
-       (fn [text]
-         (try
-           (core/csv->dados text)
-           false
-           (catch clojure.lang.ExceptionInfo _ true)))
-       ["nome:texto;nome:inteiro\na;1"
-        "nome:texto;ano:inteiro\na;nao-numero"
-        "nome:texto\na\n\nb"
-        "nome:texto;\na;1"
-        "nome:texto;ano:inteiro\na;1;extra"
-        "nome:texto;ano:decimal\na;NaN"
-        "nome:texto;ano:desconhecido\na;1"])))
 
 (deftest parser-and-builder-share-the-same-ast
   (let [base (core/onde (core/consulta) [:e [:= :genero "drama"] [:>= :nota 8]])
@@ -103,7 +70,7 @@
                (core/analisar "contar | limitar 1"))))
 
 (deftest commands-and-csv-accept-complementary-conventions
-  (let [data (core/csv->dados
+  (let [data (csv/csv->dados
               (str "código:texto;_ano-2:inteiro;valor:decimal\r\n"
                    " x,| (y) ; 2 ; 8.5\r\n"))]
     (is (= [{:código " x,| (y) " :_ano-2 2 :valor 8.5M}]

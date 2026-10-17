@@ -1,7 +1,7 @@
-(ns consultas.main-test
+(ns query-builder.cli-test
   (:require [clojure.test :refer [deftest is testing use-fixtures]]
             [clojure.string :as str]
-            [consultas.main :as main]))
+            [query-builder.cli :as cli]))
 
 (def ^:private films-csv
   (str "titulo:texto;ano:inteiro;genero:texto;nota:decimal;duracao:inteiro\n"
@@ -121,7 +121,7 @@
 (defn- run-session [input]
   (with-out-str
     (with-in-str input
-      (main/-main *csv-path*))))
+      (cli/-main *csv-path*))))
 
 (defn- session-blocks [output]
   (mapv str/trim-newline (rest (str/split output #"> " -1))))

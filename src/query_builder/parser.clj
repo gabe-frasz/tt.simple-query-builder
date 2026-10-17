@@ -1,4 +1,4 @@
-(ns consultas.sintaxe
+(ns query-builder.parser
   (:require [clojure.string :as str]))
 
 (def ^:private comparisons

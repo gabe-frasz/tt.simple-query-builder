@@ -1,6 +1,6 @@
-(ns consultas.sintaxe-test
+(ns query-builder.parser-test
   (:require [clojure.test :refer [deftest is]]
-            [consultas.core :as core]))
+            [query-builder.core :as core]))
 
 (deftest parser-produces-an-ast-per-element
   (is (= {:estagios [] :terminal nil} (core/analisar "")))

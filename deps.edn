@@ -1,4 +1,4 @@
 {:paths ["src"]
- :aliases {:run {:main-opts ["-m" "consultas.main"]}
+ :aliases {:run {:main-opts ["-m" "query-builder.cli"]}
            :test {:extra-paths ["test"]
-                  :main-opts ["-m" "consultas.test-runner"]}}}
+                  :main-opts ["-m" "query-builder.test-runner"]}}}
