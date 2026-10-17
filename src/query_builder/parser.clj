@@ -11,7 +11,7 @@
 (def ^:private identifier-pattern #"[\p{L}\p{N}_-]+")
 
 (defn- syntax-error [message]
-  (throw (ex-info message {:type :syntax})))
+  (throw (ex-info message {})))
 
 (defn- delimiter? [character]
   (or (Character/isWhitespace character)

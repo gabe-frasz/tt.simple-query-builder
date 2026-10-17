@@ -48,26 +48,41 @@
            (core/execute second-query movies)))
     (is (= [[:where [:>= :rating 8]]] (:stages base)))))
 
-(deftest builder-preserves-finished-query-and-records-continuation
+(deftest builder-is-infallible-and-execution-refuses-continuations
   (let [base (core/select (core/query) [:title])
-        invalid (core/where base [:= :title "First"])]
+        derived (core/where base [:= :title "First"])]
     (is (= {:stages [[:select [:title]]] :terminal nil} base))
-    (is (seq (:errors invalid)))
-    (is (seq (:errors (core/limit invalid 1)))))
+    (is (= {:stages [[:select [:title]] [:where [:= :title "First"]]]
+            :terminal nil}
+           derived))
+    (is (not (contains? derived :errors)))
+    (is (seq (:errors (core/execute derived movies))))
+    (is (seq (:errors (core/execute (core/limit derived 1) movies)))))
   (let [base (core/parse "count")
-        invalid (core/order-by base :year :asc)]
+        derived (core/order-by base :year :asc)]
     (is (= {:stages [] :terminal [:count]} base))
-    (is (seq (:errors invalid))))
-  (let [base (core/parse "group by genre with count")
-        invalid (core/limit base 1)]
-    (is (= {:stages [] :terminal [:group-by :genre [:count]]} base))
-    (is (seq (:errors invalid))))
+    (is (not (contains? derived :errors)))
+    (is (seq (:errors (core/execute derived movies))))
+    (is (seq (:errors (core/execute (core/limit derived 1) movies)))))
+  (let [base (core/parse "group by year with count")
+        derived (core/limit base 1)]
+    (is (= {:stages [] :terminal [:group-by :year [:count]]} base))
+    (is (seq (:errors (core/execute derived movies))))
+    (is (seq (:errors (core/execute (core/order-by derived :rating :desc)
+                                    movies)))))
   (let [base (core/parse "sum rating")
-        invalid (core/limit base 1)]
-    (is (seq (:errors invalid)))
-    (is (seq (:errors (core/limit invalid 1)))))
+        derived (core/where base [:= :rating 8])]
+    (is (seq (:errors (core/execute derived movies))))
+    (is (seq (:errors (core/execute (core/limit derived 1) movies)))))
   (is (thrown? clojure.lang.ExceptionInfo
                (core/parse "count | limit 1"))))
+
+(deftest builder-never-validates-and-execution-names-unknown-nodes
+  (let [derived (core/where (core/query) [:divide :year 2])]
+    (is (= {:stages [[:where [:divide :year 2]]] :terminal nil} derived))
+    (is (not (contains? derived :errors)))
+    (is (thrown-with-msg? clojure.lang.ExceptionInfo #"divide"
+                          (core/execute derived movies)))))
 
 (deftest commands-and-csv-accept-complementary-conventions
   (let [data (csv/csv->data
