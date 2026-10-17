@@ -9,12 +9,12 @@
 (defn- field-type [schema field]
   (get schema field))
 
-(defn- field-name [field]
+(defn- plain-name [field]
   (if (keyword? field) (name field) (str field)))
 
 (defn- field-error [schema field]
   (when-not (contains? schema field)
-    [(str "unknown field: " (field-name field))]))
+    [(str "unknown field: " (plain-name field))]))
 
 (defn- literal-type [literal]
   (cond
@@ -45,7 +45,7 @@
      (when (and (contains? schema field) (not compatible?))
        [(str "comparison between " (name field-kind) " and "
              (literal-description literal-kind)
-             " in field " (field-name field))]))))
+             " in field " (plain-name field))]))))
 
 (defn- numeric-errors [schema field]
   (let [field-kind (field-type schema field)]
@@ -53,7 +53,7 @@
      (field-error schema field)
      (when (and (contains? schema field)
                 (not (contains? numeric-types field-kind)))
-       [(str "numeric aggregation requires a number in field " (field-name field))]))))
+       [(str "numeric aggregation requires a number in field " (plain-name field))]))))
 
 (defn- comparison-predicate [operator field literal record]
   (operator (get record field) literal))
@@ -66,7 +66,7 @@
     :<= (fn [a b] (not (pos? (compare-values a b))))
     :> (fn [a b] (pos? (compare-values a b)))
     :>= (fn [a b] (not (neg? (compare-values a b))))
-    (throw (ex-info (str "unknown comparison operator: " (field-name operator))
+    (throw (ex-info (str "unknown comparison operator: " (plain-name operator))
                     {:node operator}))))
 
 (declare compile-expression)
@@ -119,7 +119,7 @@
         (compile-comparison type args schema)
         {:errors [(str "invalid form for comparison " (name type))]})
 
-      (throw (ex-info (str "unknown expression: " (field-name type))
+      (throw (ex-info (str "unknown expression: " (plain-name type))
                       {:node expression})))))
 
 (defn- project [fields records]
@@ -158,7 +158,7 @@
                                 (compare-values right left)))}
 
           :else
-          {:errors [(str "unknown order: " (field-name order))]}))
+          {:errors [(str "unknown order: " (plain-name order))]}))
 
       :limit
       (let [amount (first args)]
@@ -178,7 +178,7 @@
               {:function (partial project fields)}))
           {:errors ["invalid form for select"]}))
 
-      (throw (ex-info (str "unknown stage: " (field-name type))
+      (throw (ex-info (str "unknown stage: " (plain-name type))
                       {:node stage})))))
 
 (defn- reduce-count [records]
@@ -223,7 +223,7 @@
                          (partial reduce-average field))}))
         {:errors [(str "invalid form for " (name type))]})
 
-      (throw (ex-info (str "unknown aggregation: " (field-name type))
+      (throw (ex-info (str "unknown aggregation: " (plain-name type))
                       {:node aggregation})))))
 
 (declare compile-grouping)
@@ -239,7 +239,7 @@
         (compile-grouping field (first args) schema)
         {:errors ["invalid form for group-by"]})
 
-      (throw (ex-info (str "unknown terminal: " (field-name type))
+      (throw (ex-info (str "unknown terminal: " (plain-name type))
                       {:node terminal})))))
 
 (defn- compile-grouping [field aggregation schema]
@@ -257,7 +257,7 @@
 (defn- stage-structure-errors [stages]
   (mapcat (fn [stage]
             (when-not (vector? stage)
-              [(str "invalid stage: " (field-name stage))]))
+              [(str "invalid stage: " (plain-name stage))]))
           stages))
 
 (defn- finalization-errors [stages]

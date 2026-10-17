@@ -168,29 +168,21 @@
     :else
     (comparison tokens)))
 
-(defn- and-expression-tail [left tokens]
+(defn- expression-tail [left tokens operator next-expression]
   (loop [expression left
          remaining tokens]
-    (if (word? (first remaining) "and")
-      (let [[right after] (unary-expression (next remaining))]
-        (recur [:and expression right] after))
+    (if (word? (first remaining) operator)
+      (let [[right after] (next-expression (next remaining))]
+        (recur [(keyword operator) expression right] after))
       [expression remaining])))
 
 (defn- and-expression [tokens]
   (let [[left remaining] (unary-expression tokens)]
-    (and-expression-tail left remaining)))
-
-(defn- or-expression-tail [left tokens]
-  (loop [expression left
-         remaining tokens]
-    (if (word? (first remaining) "or")
-      (let [[right after] (and-expression (next remaining))]
-        (recur [:or expression right] after))
-      [expression remaining])))
+    (expression-tail left remaining "and" unary-expression)))
 
 (defn- or-expression [tokens]
   (let [[left remaining] (and-expression tokens)]
-    (or-expression-tail left remaining)))
+    (expression-tail left remaining "or" and-expression)))
 
 (defn- fields [tokens]
   (let [[first-field remaining] (field tokens "after select")]
@@ -251,16 +243,10 @@
     (let [[names remaining] (fields (next tokens))]
       [:projection [:select names] remaining])
 
-    (word? (first tokens) "count")
-    [:terminal [:count] (next tokens)]
-
-    (word? (first tokens) "sum")
-    (let [[name remaining] (field (next tokens) "after sum")]
-      [:terminal [:sum name] remaining])
-
-    (word? (first tokens) "avg")
-    (let [[name remaining] (field (next tokens) "after avg")]
-      [:terminal [:avg name] remaining])
+    (and (= :word (first (first tokens)))
+         (contains? #{"count" "sum" "avg"} (second (first tokens))))
+    (let [[node remaining] (aggregation tokens)]
+      [:terminal node remaining])
 
     (word? (first tokens) "group")
     (let [after-by (expect-word (next tokens) "by" "after group")

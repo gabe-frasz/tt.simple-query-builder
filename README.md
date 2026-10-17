@@ -131,8 +131,8 @@ Blank lines are ignored. `\quit` or the end of input (Ctrl-D) exits with status
 0. Errors — syntax, validation or unknown meta-command — print a single
 `ERROR:` line and the session continues; stack traces are never shown.
 
-Meta-commands are recognized at the start of a line (leading spaces are
-allowed):
+Meta-commands are recognized only when the line starts with `\`. A line with
+leading whitespace is treated as a query and reports an `ERROR:` line:
 
 | Meta-command | Effect |
 |--------------|--------|
