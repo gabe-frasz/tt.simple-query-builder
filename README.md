@@ -3,12 +3,14 @@
 - Emanuelly Gomes
 - Gabriel Frasão
 
-# Query builder funcional em Clojure
+# Query Builder em Clojure
 
 ## Execução
 
-Requer Clojure CLI 1.12 ou compatível. Inicie a sessão passando o caminho do
-CSV (delimitado por `;`) como argumento:
+Requisitos:
+- Clojure CLI 1.12 ou compatível.
+
+Para executar a CLI:
 
 ```sh
 clojure -M:run dados/filmes.csv
