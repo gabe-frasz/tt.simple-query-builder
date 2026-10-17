@@ -2,131 +2,129 @@
   (:require [clojure.string :as str]
             [consultas.core :as core]))
 
-(defn- tipo-agregacao [agregacao esquema]
-  (let [[tipo campo] agregacao]
-    (case tipo
+(defn- aggregation-type [aggregation types]
+  (let [[type field] aggregation]
+    (case type
       :contar :inteiro
-      :soma (get (into {} esquema) campo)
+      :soma (get types field)
       :media :decimal)))
 
-(defn- formatar-decimal [valor]
+(defn- format-decimal [value]
   (.toPlainString
-   (.setScale (bigdec valor) 2 java.math.RoundingMode/HALF_UP)))
+   (.setScale (bigdec value) 2 java.math.RoundingMode/HALF_UP)))
 
-(defn- formatar-valor [valor tipo]
-  (if (= :decimal tipo)
-    (formatar-decimal valor)
-    (str valor)))
+(defn- format-value [value type]
+  (if (= :decimal type)
+    (format-decimal value)
+    (str value)))
 
-(defn- formatar-registro [registro campos esquema]
-  (let [tipos (into {} esquema)]
-    (str/join "; "
-              (map (fn [campo]
-                     (formatar-valor (get registro campo) (get tipos campo)))
-                   campos))))
+(defn- format-record [record fields types]
+  (str/join "; "
+            (map (fn [field]
+                   (format-value (get record field) (get types field)))
+                 fields)))
 
-(defn- campos-saida [consulta esquema]
-  (or (some (fn [[tipo campos]]
-              (when (= :selecionar tipo) campos))
-            (:estagios consulta))
-      (mapv first esquema)))
+(defn- output-fields [query schema]
+  (or (some (fn [[type fields]]
+              (when (= :selecionar type) fields))
+            (:estagios query))
+      (mapv first schema)))
 
-(defn- imprimir-registros [registros consulta esquema]
-  (let [registros (seq registros)]
-    (if-not registros
+(defn- print-records [records query schema types]
+  (let [records (seq records)]
+    (if-not records
       (println "(vazio)")
-      (let [campos (campos-saida consulta esquema)]
-        (doseq [registro registros]
-          (println (formatar-registro registro campos esquema)))))))
+      (let [fields (output-fields query schema)]
+        (doseq [record records]
+          (println (format-record record fields types)))))))
 
-(defn- imprimir-agrupamentos [grupos campo agregacao esquema]
-  (if (empty? grupos)
+(defn- print-groups [groups field aggregation types]
+  (if (empty? groups)
     (println "(vazio)")
-    (let [tipo-chave (get (into {} esquema) campo)
-          tipo-valor (tipo-agregacao agregacao esquema)]
-      (doseq [[chave valor] grupos]
-        (println (str (formatar-valor chave tipo-chave)
+    (let [key-type (get types field)
+          value-type (aggregation-type aggregation types)]
+      (doseq [[key value] groups]
+        (println (str (format-value key key-type)
                       "; "
-                      (formatar-valor valor tipo-valor)))))))
+                      (format-value value value-type)))))))
 
-(defn- imprimir-resultado [resultado consulta dados]
-  (let [terminal (:terminal consulta)
-        esquema (:esquema dados)]
+(defn- print-result [result query data]
+  (let [terminal (:terminal query)
+        schema (:esquema data)
+        types (into {} schema)]
     (if-not terminal
-      (imprimir-registros resultado consulta esquema)
-      (let [[tipo] terminal]
-        (case tipo
+      (print-records result query schema types)
+      (let [[type] terminal]
+        (case type
           :agrupar-por
-          (let [[_ campo agregacao] terminal]
-            (imprimir-agrupamentos resultado campo agregacao esquema))
+          (let [[_ field aggregation] terminal]
+            (print-groups result field aggregation types))
 
           :contar
-          (println (formatar-valor resultado :inteiro))
+          (println (format-value result :inteiro))
 
           :soma
-          (let [[_ campo] terminal]
-            (println (formatar-valor resultado (get (into {} esquema) campo))))
+          (let [[_ field] terminal]
+            (println (format-value result (get types field))))
 
           :media
-          (println (formatar-valor resultado :decimal)))))))
+          (println (format-value result :decimal)))))))
 
-(defn- executar-comando [linha dados]
+(defn- error-message [result]
+  (str/replace (str/join "; " (:erros result))
+               #":([\p{L}\p{N}_-]+)" "$1"))
+
+(defn- execute-command [line data]
   (cond
-    (str/blank? linha)
-    (throw (ex-info "linha em branco" {:tipo :comando}))
+    (str/blank? line)
+    (throw (ex-info "linha em branco" {:type :command}))
 
-    (= "EXIT" linha)
-    :sair
+    (= "EXIT" line)
+    :exit
 
     :else
-    (if-let [[_ texto] (re-matches #"(?s)[ \t]*QUERY(?:[ \t]+(.*))?[ \t]*" linha)]
-      (let [consulta (core/analisar (or texto ""))
-            resultado (core/executar consulta dados)]
-        (if (and (map? resultado) (contains? resultado :erros))
-          (throw (ex-info (str/replace (str/join "; " (:erros resultado))
-                                       #":([\p{L}\p{N}_-]+)" "$1")
-                          {:tipo :validacao}))
-          (imprimir-resultado resultado consulta dados)))
-      (throw (ex-info "comando desconhecido" {:tipo :comando})))))
+    (if-let [[_ text] (re-matches #"(?s)[ \t]*QUERY(?:[ \t]+(.*))?[ \t]*" line)]
+      (let [query (core/analisar (or text ""))
+            result (core/executar query data)]
+        (if (and (map? result) (contains? result :erros))
+          (throw (ex-info (error-message result) {:type :validation}))
+          (print-result result query data)))
+      (throw (ex-info "comando desconhecido" {:type :command})))))
 
-(defn- sessao! [dados]
+(defn- session! [data]
   (loop []
     (print "> ")
     (flush)
-    (when-let [linha (read-line)]
-      (let [resultado (try
-                        (executar-comando linha dados)
-                        (catch Exception erro
-                          (println (str "ERRO: " (.getMessage erro)))
-                          :continuar))]
-        (when-not (= :sair resultado)
+    (when-let [line (read-line)]
+      (let [result (try
+                     (execute-command line data)
+                     (catch Exception error
+                       (println (str "ERRO: " (.getMessage error)))
+                       :continue))]
+        (when-not (= :exit result)
           (recur))))))
 
-(defn- ler-csv [caminho]
+(defn- read-csv [path]
   (try
-    (core/csv->dados (slurp caminho))
-    (catch clojure.lang.ExceptionInfo erro
-      {:erros [(.getMessage erro)]})
-    (catch java.io.IOException erro
-      {:erros [(.getMessage erro)]})
-    (catch NumberFormatException erro
-      {:erros [(.getMessage erro)]})))
+    (core/csv->dados (slurp path))
+    (catch Exception error
+      {:erros [(.getMessage error)]})))
 
-(defn- falha-inicializacao! [mensagem]
+(defn- fail-initialization! [message]
   (binding [*out* *err*]
-    (println (str "ERRO: " mensagem)))
+    (println (str "ERRO: " message)))
   (System/exit 1))
 
-(defn- inicializar-sessao! [argumentos]
-  (when-not (= 1 (count argumentos))
-    (falha-inicializacao!
-     (if (empty? argumentos)
+(defn- initialize-session! [args]
+  (when-not (= 1 (count args))
+    (fail-initialization!
+     (if (empty? args)
        "informe o caminho do CSV"
        "informe somente um caminho de CSV")))
-  (let [dados (ler-csv (first argumentos))]
-    (if (contains? dados :erros)
-      (falha-inicializacao! (first (:erros dados)))
-      (sessao! dados))))
+  (let [data (read-csv (first args))]
+    (if (contains? data :erros)
+      (fail-initialization! (first (:erros data)))
+      (session! data))))
 
-(defn -main [& argumentos]
-  (inicializar-sessao! argumentos))
+(defn -main [& args]
+  (initialize-session! args))
