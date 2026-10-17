@@ -75,22 +75,61 @@
   (str/replace (str/join "; " (:errors result))
                #":([\p{L}\p{N}_-]+)" "$1"))
 
-(defn- execute-command [line data]
-  (cond
-    (str/blank? line)
-    (throw (ex-info "blank line" {:type :command}))
+(def ^:private usage
+  (str "Usage: clojure -M:run <file.csv>\n"
+       "\n"
+       "Runs an interactive query session over a semicolon-delimited CSV file.\n"
+       "Inside the session, \\help lists the meta-commands and the query syntax."))
 
-    (= "EXIT" line)
-    :exit
+(def ^:private session-help
+  (str "Meta-commands:\n"
+       "  \\help    show this help\n"
+       "  \\schema  show each field as field: type, in header order\n"
+       "  \\quit    exit the session\n"
+       "\n"
+       "Query syntax:\n"
+       "  stages:      where <expr> | order by <field> [desc] | limit <n> | select <field>[, ...]\n"
+       "  terminals:   count | sum <field> | avg <field> | group by <field> with <aggregation>\n"
+       "  expressions: = != < <= > >=, and, or, not, parentheses\n"
+       "\n"
+       "Examples:\n"
+       "  where genre = \"drama\" and rating >= 8 | order by rating desc | limit 3\n"
+       "  group by genre with avg rating\n"
+       "\n"
+       "See the README for the full language reference."))
 
-    :else
-    (if-let [[_ text] (re-matches #"(?s)[ \t]*QUERY(?:[ \t]+(.*))?[ \t]*" line)]
-      (let [query (core/parse (or text ""))
-            result (core/execute query data)]
-        (if (and (map? result) (contains? result :errors))
-          (throw (ex-info (error-message result) {:type :validation}))
-          (print-result result query data)))
-      (throw (ex-info "unknown command" {:type :command})))))
+(defn- print-error [message]
+  (binding [*out* *err*]
+    (println (str "ERROR: " message))))
+
+(defn- print-session-error [message]
+  (println (str "ERROR: " message)))
+
+(defn- print-schema [schema]
+  (doseq [[field type] schema]
+    (println (str (name field) ": " (name type)))))
+
+(defn- run-query [line data]
+  (let [query (core/parse line)
+        result (core/execute query data)]
+    (if (and (map? result) (contains? result :errors))
+      (throw (ex-info (error-message result) {:type :validation}))
+      (print-result result query data))))
+
+(defn- run-meta-command [command data]
+  (case command
+    "\\quit" :quit
+    "\\help" (println session-help)
+    "\\schema" (print-schema (:schema data))
+    (throw (ex-info (str "unknown meta-command: " command)
+                    {:type :meta-command}))))
+
+(defn- execute-line [line data]
+  (let [command (str/triml line)]
+    (cond
+      (str/blank? line) :continue
+      (str/starts-with? command "\\") (run-meta-command (str/trim command) data)
+      :else (run-query line data))))
 
 (defn- session! [data]
   (loop []
@@ -98,11 +137,11 @@
     (flush)
     (when-let [line (read-line)]
       (let [result (try
-                     (execute-command line data)
+                     (execute-line line data)
                      (catch Exception error
-                       (println (str "ERROR: " (.getMessage error)))
+                       (print-session-error (.getMessage error))
                        :continue))]
-        (when-not (= :exit result)
+        (when-not (= :quit result)
           (recur))))))
 
 (defn- read-csv [path]
@@ -111,21 +150,24 @@
     (catch Exception error
       {:errors [(.getMessage error)]})))
 
-(defn- fail-initialization! [message]
-  (binding [*out* *err*]
-    (println (str "ERROR: " message)))
-  (System/exit 1))
+(defn run
+  "Runs the CLI over the arguments, returning the process exit code."
+  [args]
+  (cond
+    (some #{"-h" "--help"} args)
+    (do (println usage) 0)
 
-(defn- initialize-session! [args]
-  (when-not (= 1 (count args))
-    (fail-initialization!
-     (if (empty? args)
-       "provide the path to a CSV file"
-       "provide only one CSV path")))
-  (let [data (read-csv (first args))]
-    (if (contains? data :errors)
-      (fail-initialization! (first (:errors data)))
-      (session! data))))
+    (not= 1 (count args))
+    (do (print-error (if (empty? args)
+                       "provide the path to a CSV file"
+                       "provide only one CSV path"))
+        1)
+
+    :else
+    (let [data (read-csv (first args))]
+      (if (contains? data :errors)
+        (do (print-error (first (:errors data))) 1)
+        (do (session! data) 0)))))
 
 (defn -main [& args]
-  (initialize-session! args))
+  (System/exit (run args)))
