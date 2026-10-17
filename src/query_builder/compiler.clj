@@ -1,8 +1,8 @@
-(ns consultas.compilador)
+(ns query-builder.compiler)
 
 (def ^:private operators #{:= :!= :< :<= :> :>=})
-(def ^:private numeric-types #{:inteiro :decimal})
-(def ^:private aggregation-types #{:contar :soma :media})
+(def ^:private numeric-types #{:integer :decimal})
+(def ^:private aggregation-types #{:count :sum :avg})
 
 (defn- schema->map [schema]
   (into {} schema))
@@ -15,19 +15,19 @@
 
 (defn- field-error [schema field]
   (when-not (contains? schema field)
-    [(str "campo inexistente: " (field-name field))]))
+    [(str "unknown field: " (field-name field))]))
 
 (defn- literal-type [literal]
   (cond
-    (string? literal) :texto
+    (string? literal) :text
     (instance? java.math.BigDecimal literal) :decimal
-    (integer? literal) :inteiro
+    (integer? literal) :integer
     (number? literal) :decimal
-    :else :incompativel))
+    :else :incompatible))
 
 (defn- literal-description [literal-kind]
-  (if (= :incompativel literal-kind)
-    "valor incompativel"
+  (if (= :incompatible literal-kind)
+    "incompatible value"
     (name literal-kind)))
 
 (defn- compare-values [left right]
@@ -43,12 +43,12 @@
                         (= field-kind literal-kind))]
     (concat
      (when-not (contains? operators operator)
-       [(str "operador de comparacao desconhecido: " operator)])
+       [(str "unknown comparison operator: " operator)])
      (field-error schema field)
      (when (and (contains? schema field) (not compatible?))
-       [(str "comparacao entre " (name field-kind) " e "
+       [(str "comparison between " (name field-kind) " and "
              (literal-description literal-kind)
-             " no campo " (field-name field))]))))
+             " in field " (field-name field))]))))
 
 (defn- numeric-errors [schema field]
   (let [field-kind (field-type schema field)]
@@ -56,7 +56,7 @@
      (field-error schema field)
      (when (and (contains? schema field)
                 (not (contains? numeric-types field-kind)))
-       [(str "agregacao numerica exige numero no campo " (field-name field))]))))
+       [(str "numeric aggregation requires a number in field " (field-name field))]))))
 
 (declare expression-errors)
 
@@ -64,21 +64,21 @@
   (let [[type & args] expression
         n (count args)]
     (case type
-      :e (if (and (= n 2) (every? vector? args))
-           (mapcat expression-errors args)
-           ["forma invalida para e"])
-      :ou (if (and (= n 2) (every? vector? args))
+      :and (if (and (= n 2) (every? vector? args))
+             (mapcat expression-errors args)
+             ["invalid form for and"])
+      :or (if (and (= n 2) (every? vector? args))
             (mapcat expression-errors args)
-            ["forma invalida para ou"])
-      :nao (if (and (= n 1) (vector? (first args)))
+            ["invalid form for or"])
+      :not (if (and (= n 1) (vector? (first args)))
              (expression-errors (first args))
-             ["forma invalida para nao"])
+             ["invalid form for not"])
       (:= :!= :< :<= :> :>=)
       (if (and (= n 2)
                (keyword? (first args))
                (or (string? (second args)) (number? (second args))))
         []
-        [(str "forma invalida para comparacao " type)])
+        [(str "invalid form for comparison " type)])
       nil)))
 
 (defn- comparison-predicate [operator field literal record]
@@ -96,46 +96,46 @@
 (defn- compile-expression [expression schema]
   (let [[type & args] expression]
     (case type
-      :e
+      :and
       (let [[a b] args
             left (compile-expression a schema)
             right (compile-expression b schema)
-            errors (vec (concat (:erros left) (:erros right)))]
+            errors (vec (concat (:errors left) (:errors right)))]
         (if (seq errors)
-          {:erros errors}
+          {:errors errors}
           {:function (fn [record]
                        (and ((:function left) record)
                             ((:function right) record)))
-           :erros []}))
+           :errors []}))
 
-      :ou
+      :or
       (let [[a b] args
             left (compile-expression a schema)
             right (compile-expression b schema)
-            errors (vec (concat (:erros left) (:erros right)))]
+            errors (vec (concat (:errors left) (:errors right)))]
         (if (seq errors)
-          {:erros errors}
+          {:errors errors}
           {:function (fn [record]
                        (or ((:function left) record)
                            ((:function right) record)))
-           :erros []}))
+           :errors []}))
 
-      :nao
+      :not
       (let [compiled (compile-expression (first args) schema)]
-        (if (seq (:erros compiled))
-          {:erros (vec (:erros compiled))}
-          {:function (complement (:function compiled)) :erros []}))
+        (if (seq (:errors compiled))
+          {:errors (vec (:errors compiled))}
+          {:function (complement (:function compiled)) :errors []}))
 
       (:= :!= :< :<= :> :>=)
       (let [[field literal] args
             errors (comparison-errors schema type field literal)]
         (if (seq errors)
-          {:erros (vec errors)}
+          {:errors (vec errors)}
           {:function (partial comparison-predicate
                               (comparison-compiler type)
                               field
                               (if (number? literal) (bigdec literal) literal))
-           :erros []})))))
+           :errors []})))))
 
 (defn- project [fields records]
   (map #(select-keys % fields) records))
@@ -147,29 +147,29 @@
   (let [[type & args] stage
         n (count args)]
     (case type
-      :onde (if (and (= n 1) (vector? (first args)))
-              (expression-errors (first args))
-              ["forma invalida para onde"])
-      :ordenar-por (when-not (and (= n 2) (keyword? (first args)))
-                     ["forma invalida para ordenar-por"])
-      :limitar (when-not (= n 1) ["forma invalida para limitar"])
-      :selecionar (when-not (and (= n 1)
-                                 (vector? (first args))
-                                 (seq (first args))
-                                 (every? keyword? (first args)))
-                    ["forma invalida para selecionar"])
+      :where (if (and (= n 1) (vector? (first args)))
+               (expression-errors (first args))
+               ["invalid form for where"])
+      :order-by (when-not (and (= n 2) (keyword? (first args)))
+                  ["invalid form for order-by"])
+      :limit (when-not (= n 1) ["invalid form for limit"])
+      :select (when-not (and (= n 1)
+                             (vector? (first args))
+                             (seq (first args))
+                             (every? keyword? (first args)))
+                ["invalid form for select"])
       nil)))
 
 (defn- compile-stage [stage schema]
   (let [[type & args] stage]
     (case type
-      :onde
+      :where
       (let [compiled (compile-expression (first args) schema)]
-        (if (seq (:erros compiled))
-          {:erros (:erros compiled)}
-          {:function (partial filter (:function compiled)) :erros []}))
+        (if (seq (:errors compiled))
+          {:errors (:errors compiled)}
+          {:function (partial filter (:function compiled)) :errors []}))
 
-      :ordenar-por
+      :order-by
       (let [[field order] args
             errors (field-error schema field)
             comparator (case order
@@ -177,22 +177,22 @@
                          :desc (fn [a b] (compare-values b a))
                          nil)]
         (cond
-          (seq errors) {:erros (vec errors)}
-          comparator {:function (partial sort-records field comparator) :erros []}
-          :else {:erros [(str "ordem desconhecida: " order)]}))
+          (seq errors) {:errors (vec errors)}
+          comparator {:function (partial sort-records field comparator) :errors []}
+          :else {:errors [(str "unknown order: " order)]}))
 
-      :limitar
+      :limit
       (let [amount (first args)]
         (if (and (integer? amount) (not (neg? amount)))
-          {:function (partial take amount) :erros []}
-          {:erros ["limite deve ser um inteiro nao negativo"]}))
+          {:function (partial take amount) :errors []}
+          {:errors ["limit must be a non-negative integer"]}))
 
-      :selecionar
+      :select
       (let [fields (first args)
             errors (vec (mapcat #(field-error schema %) fields))]
         (if (seq errors)
-          {:erros errors}
-          {:function (partial project fields) :erros []})))))
+          {:errors errors}
+          {:function (partial project fields) :errors []})))))
 
 (defn- reduce-count [records]
   (reduce (fn [total _] (inc total)) 0 records))
@@ -221,137 +221,137 @@
   (let [[type & args] aggregation
         n (count args)]
     (case type
-      :contar (when-not (zero? n) ["contar nao recebe campos"])
-      (:soma :media) (when-not (and (= n 1) (keyword? (first args)))
-                       [(str "forma invalida para " type)])
-      [(str "agregacao desconhecida: " type)])))
+      :count (when-not (zero? n) ["count takes no fields"])
+      (:sum :avg) (when-not (and (= n 1) (keyword? (first args)))
+                    [(str "invalid form for " type)])
+      [(str "unknown aggregation: " type)])))
 
 (defn- compile-aggregation [aggregation schema]
   (let [[type field] aggregation]
     (case type
-      :contar {:function reduce-count :erros []}
-      :soma (let [errors (numeric-errors schema field)]
-              (if (seq errors)
-                {:erros (vec errors)}
-                {:function (partial reduce-sum field (field-zero schema field))
-                 :erros []}))
-      :media (let [errors (numeric-errors schema field)]
-               (if (seq errors)
-                 {:erros (vec errors)}
-                 {:function (partial reduce-average field)
-                  :erros []})))))
+      :count {:function reduce-count :errors []}
+      :sum (let [errors (numeric-errors schema field)]
+             (if (seq errors)
+               {:errors (vec errors)}
+               {:function (partial reduce-sum field (field-zero schema field))
+                :errors []}))
+      :avg (let [errors (numeric-errors schema field)]
+             (if (seq errors)
+               {:errors (vec errors)}
+               {:function (partial reduce-average field)
+                :errors []})))))
 
 (declare compile-grouping)
 
 (defn- compile-terminal [terminal schema]
   (let [[type field & args] terminal]
     (case type
-      (:contar :soma :media) (compile-aggregation terminal schema)
-      :agrupar-por
+      (:count :sum :avg) (compile-aggregation terminal schema)
+      :group-by
       (let [aggregation (first args)
             shape-errors (when-not (and (= 1 (count args))
                                         (keyword? field))
-                           ["forma invalida para agrupar-por"])]
+                           ["invalid form for group-by"])]
         (when-not (contains? aggregation-types (first aggregation))
           (throw (IllegalArgumentException.
                   (str "No matching clause: " (first aggregation)))))
         (case (first aggregation)
-          (:contar :soma :media)
+          (:count :sum :avg)
           (compile-grouping field aggregation schema shape-errors))))))
 
 (defn- compile-grouping [field aggregation schema shape-errors]
   (let [compiled-aggregation (compile-aggregation aggregation schema)
         errors (vec (concat shape-errors
                             (field-error schema field)
-                            (:erros compiled-aggregation)))]
+                            (:errors compiled-aggregation)))]
     (if (seq errors)
-      {:erros errors}
+      {:errors errors}
       {:function (fn [records]
                    (->> (group-by #(get % field) records)
                         (map (fn [[key group]]
                                [key ((:function compiled-aggregation) group)]))
                         (sort-by first compare-values)
                         vec))
-       :erros []})))
+       :errors []})))
 
 (defn- validate-finalization [stages]
   (let [final-index (first
                      (keep-indexed
                       (fn [index stage]
                         (let [type (first stage)
-                              ends? (or (= :selecionar type)
+                              ends? (or (= :select type)
                                         (and (< index (dec (count stages)))
-                                             (contains? #{:contar :soma :media :agrupar-por}
+                                             (contains? #{:count :sum :avg :group-by}
                                                         type)))]
                           (when ends? index)))
                       stages))]
     (when (and (some? final-index)
                (< final-index (dec (count stages))))
-      [(if (= :selecionar (first (nth stages final-index)))
-         "elemento apos a projecao da consulta"
-         "elemento apos a finalizacao da consulta")])))
+      [(if (= :select (first (nth stages final-index)))
+         "element after query projection"
+         "element after query finalization")])))
 
 (defn- stage-shape-errors [stages]
   (mapcat (fn [stage]
             (if-not (vector? stage)
-              [(str "estagio invalido: " stage)]
+              [(str "invalid stage: " stage)]
               (case (first stage)
-                (:onde :ordenar-por :limitar :selecionar) (stage-errors stage)
+                (:where :order-by :limit :select) (stage-errors stage)
                 nil)))
           stages))
 
 (defn- expression-usage-errors [stages]
   (mapcat (fn [stage]
-            (when (and (vector? stage) (= :onde (first stage)))
+            (when (and (vector? stage) (= :where (first stage)))
               (expression-errors (second stage))))
           stages))
 
 (defn- terminal-errors [terminal]
   (when (some? terminal)
     (if-not (vector? terminal)
-      ["terminal deve ser vetor"]
+      ["terminal must be a vector"]
       (let [[type field aggregation] terminal]
         (case type
-          (:contar :soma :media) (aggregation-errors terminal)
-          :agrupar-por
+          (:count :sum :avg) (aggregation-errors terminal)
+          :group-by
           (concat (when-not (and (= 3 (count terminal))
                                  (keyword? field)
                                  (vector? aggregation))
-                    ["forma invalida para agrupar-por"])
+                    ["invalid form for group-by"])
                   (when (vector? aggregation)
                     (aggregation-errors aggregation)))
           nil)))))
 
 (defn- validate-shapes [query]
-  (let [stages (:estagios query)
+  (let [stages (:stages query)
         terminal (:terminal query)]
-    (vec (concat (:erros query)
+    (vec (concat (:errors query)
                  (stage-shape-errors stages)
                  (expression-usage-errors stages)
                  (validate-finalization stages)
                  (when (and (some? terminal)
-                            (some #(and (vector? %) (= :selecionar (first %))) stages))
-                   ["consulta nao pode ter projecao e terminal ao mesmo tempo"])
+                            (some #(and (vector? %) (= :select (first %))) stages))
+                   ["query cannot have both projection and terminal"])
                  (terminal-errors terminal)))))
 
-(defn compilar-consulta
+(defn compile-query
   "Validates and compiles the query before applying functions to the records."
   [query data]
   (if-not (and (map? query)
-               (= #{:estagios :terminal} (set (keys query)))
-               (vector? (:estagios query))
+               (= #{:stages :terminal} (set (keys query)))
+               (vector? (:stages query))
                (or (nil? (:terminal query)) (vector? (:terminal query))))
-    {:erros ["consulta invalida: esperava :estagios e :terminal"]}
-    (let [schema (schema->map (:esquema data))
+    {:errors ["invalid query: expected :stages and :terminal"]}
+    (let [schema (schema->map (:schema data))
           errors (validate-shapes query)
-          compiled (mapv #(compile-stage % schema) (:estagios query))
+          compiled (mapv #(compile-stage % schema) (:stages query))
           compiled-terminal (when (some? (:terminal query))
                               (compile-terminal (:terminal query) schema))
           errors (vec (concat errors
-                              (mapcat :erros compiled)
-                              (:erros compiled-terminal)))]
+                              (mapcat :errors compiled)
+                              (:errors compiled-terminal)))]
       (if (seq errors)
-        {:erros errors}
+        {:errors errors}
         {:pipeline (reduce (fn [before after] (comp after before))
                            identity
                            (map :function compiled))
